@@ -34,9 +34,9 @@ private struct ModuleTabs: View {
                 } label: {
                     Image(systemName: module.symbolName)
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(isSelected ? AnyShapeStyle(.background) : AnyShapeStyle(.primary))
+                        .foregroundStyle(isSelected ? Color.black : Color.primary)
                         .frame(width: 32, height: 32)
-                        .background(Circle().fill(isSelected ? Color.primary : Color.primary.opacity(0.1)))
+                        .background(Circle().fill(isSelected ? Color.orange : Color.primary.opacity(0.1)))
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)

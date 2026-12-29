@@ -29,6 +29,6 @@ extension ToolbeltModule {
 @MainActor
 enum ModuleRegistry {
     static func makeAll() -> [any ToolbeltModule] {
-        [NightShiftModule()]
+        [NightShiftModule(), ChargeLimitModule()]
     }
 }

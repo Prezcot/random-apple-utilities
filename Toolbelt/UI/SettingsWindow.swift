@@ -117,7 +117,8 @@ private struct ModuleCard: View {
                 }
             }
             .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            // Fills the row's height, so cards side by side match however long their text is.
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(shape.fill(Color.primary.opacity(0.06)))
             .overlay(shape.strokeBorder(isOn ? Color.orange : Color.primary.opacity(0.2), lineWidth: 1.5))
             .contentShape(shape)
