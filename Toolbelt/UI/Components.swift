@@ -36,6 +36,8 @@ struct ThickSlider: View {
     /// Called when the drag ends.
     let onCommit: () -> Void
     var height: CGFloat = 28
+    /// How far VoiceOver moves the slider at a time.
+    var step = 0.05
 
     var body: some View {
         GeometryReader { geometry in
@@ -64,8 +66,8 @@ struct ThickSlider: View {
         .accessibilityValue("\(Int((value * 100).rounded())) percent")
         .accessibilityAdjustableAction { direction in
             switch direction {
-            case .increment: onChange(min(value + 0.05, 1))
-            case .decrement: onChange(max(value - 0.05, 0))
+            case .increment: onChange(min(value + step, 1))
+            case .decrement: onChange(max(value - step, 0))
             @unknown default: return
             }
             onCommit()
