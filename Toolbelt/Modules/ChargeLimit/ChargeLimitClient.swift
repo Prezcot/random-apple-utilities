@@ -39,7 +39,7 @@ final class ChargeLimitClient {
 
     /// The limit macOS has saved, or `noLimit`. Nil if macOS didn't answer.
     func limit() -> Int? {
-        typealias Fn = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<NSError?>) -> UInt8
+        typealias Fn = @convention(c) (AnyObject, Selector, AutoreleasingUnsafeMutablePointer<NSError?>) -> UInt8
         let (fn, sel) = method("getMCLLimitWithError:", as: Fn.self)
         var error: NSError?
         let value = fn(client, sel, &error)
@@ -50,7 +50,7 @@ final class ChargeLimitClient {
     func setLimit(_ limit: Int) async -> Bool {
         if limit < Self.lowestSetterLimit { return await writeSettingsFile(limit) }
 
-        typealias Fn = @convention(c) (AnyObject, Selector, UInt8, UnsafeMutablePointer<NSError?>) -> Bool
+        typealias Fn = @convention(c) (AnyObject, Selector, UInt8, AutoreleasingUnsafeMutablePointer<NSError?>) -> Bool
         let (fn, sel) = method("setMCLLimit:error:", as: Fn.self)
         var error: NSError?
         return fn(client, sel, UInt8(limit), &error) && error == nil

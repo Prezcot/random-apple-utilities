@@ -18,11 +18,12 @@ A menu-bar app for macOS 14+ that holds small utilities ("modules"). Turn module
 
   It uses Apple's private CoreBrightness framework (the same approach as [Shifty](https://github.com/thompsonate/Shifty) and [nightlight](https://github.com/smudge/nightlight)), so Toolbelt can't ship on the Mac App Store.
 
-- **Charge Limit**: stops charging at a limit you pick (50% to 95%) and drains the battery back to it when it's above. It needs a MacBook with macOS 26.4 or later.
+- **Charge Limit**: stops charging at a limit you pick (50% to 95%) and drains the battery back to it when it's above. It needs an Apple silicon MacBook with macOS 26.4 or later.
   - It sets macOS's own charge limit, so macOS does the work, including while the Mac sleeps or Toolbelt isn't running.
+  - **The level in the panel** is measured from the battery's own charge readings. macOS can show a few percent more, and applies the limit to its own number, so the panel shows both when they differ.
   - **Below 80%** needs macOS 27. macOS asks for an administrator password each time you set one, because it keeps those limits in a root-owned settings file. Toolbelt never sees the password and installs no helper.
-  - **Battery calibration**: every few weeks macOS ignores all limits and charges to 100%. Afterwards it drains back to your limit by itself, within 12 hours of when the calibration started. Reconnecting the charger once the battery is full starts that right away.
-  - **Turning the module off** in Settings removes the limit. Quitting Toolbelt leaves it in place.
+  - **Battery calibration**: every few weeks macOS ignores all limits and charges to 100%. Afterwards it drains back to your limit by itself. macOS only checks whether it's done about every 12 hours, so the battery can stay at 100% for a while. Reconnecting the charger once the battery is full starts the drain right away.
+  - **Turning the module off** in Settings removes the limit if Toolbelt set it. Quitting Toolbelt leaves it in place.
   - Don't run it alongside AlDente or another charge limiter. They change the same setting.
 
   It uses Apple's private PowerUI framework. Setting a limit below 80% was first worked out by [ampere](https://github.com/az-code-lab/ampere) and [batt](https://github.com/charlie0129/batt).

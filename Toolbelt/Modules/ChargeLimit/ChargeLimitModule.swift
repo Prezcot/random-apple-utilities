@@ -7,7 +7,7 @@ import SwiftUI
 /// macOS saves the limit and does the work, so there's nothing for Toolbelt to keep alive. When macOS
 /// overrides the limit to recalibrate the battery, it drains back to the limit by itself afterwards.
 /// Whether the limit is on is always read back from macOS, so the panel never claims a limit that isn't set.
-/// Turning the module off in Settings removes the limit. Quitting Toolbelt leaves it in place.
+/// Turning the module off in Settings removes a limit Toolbelt set. Quitting Toolbelt leaves it in place.
 @MainActor
 @Observable
 final class ChargeLimitModule: ToolbeltModule {
@@ -22,25 +22,31 @@ final class ChargeLimitModule: ToolbeltModule {
     private(set) var battery: BatteryStatus?
     /// The limit macOS has set, or nil when there's none.
     private(set) var activeLimit: Int?
+    /// True when macOS didn't say whether there's a limit.
+    private(set) var isLimitUnknown = false
     /// The limit the slider shows.
     private(set) var limit: Int
-    /// True while macOS is asking for a password.
+    /// True while macOS is asking for a password or saving the limit.
     private(set) var isApplying = false
 
     @ObservationIgnored private let client: ChargeLimitClient?
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var isActive = false
     @ObservationIgnored private var isDragging = false
     @ObservationIgnored private var notifyTokens: [Int32] = []
 
-    private static let limitKey = "chargeLimit.limit"
+    private enum Keys {
+        static let limit = "chargeLimit.limit"
+        static let isSetByToolbelt = "chargeLimit.isSetByToolbelt"
+    }
 
     init(client: ChargeLimitClient? = ChargeLimitClient(), defaults: UserDefaults = .standard) {
         self.client = client
         self.defaults = defaults
-        let range = (client?.lowestLimit ?? 80)...95
-        limitRange = range
-        let saved = defaults.object(forKey: Self.limitKey) as? Int ?? 80
-        limit = min(max(saved, range.lowerBound), range.upperBound)
+        limitRange = (client?.lowestLimit ?? 80)...95
+        limit = 80
+        battery = BatteryStatus.current()
+        limit = savedLimit
     }
 
     var isSupported: Bool { client != nil && battery != nil }
@@ -51,6 +57,11 @@ final class ChargeLimitModule: ToolbeltModule {
         !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apphousekitchen.aldente-pro").isEmpty
     }
 
+    private var savedLimit: Int {
+        let saved = defaults.object(forKey: Keys.limit) as? Int ?? 80
+        return min(max(saved, limitRange.lowerBound), limitRange.upperBound)
+    }
+
     func makePanel() -> AnyView {
         AnyView(ChargeLimitPanel(module: self))
     }
@@ -58,7 +69,8 @@ final class ChargeLimitModule: ToolbeltModule {
     // MARK: Lifecycle
 
     func activate() {
-        guard client != nil, notifyTokens.isEmpty else { return }
+        guard isSupported, !isActive else { return }
+        isActive = true
         for name in BatteryStatus.changeNotifications {
             var token: Int32 = 0
             let status = notify_register_dispatch(name, &token, .main) { [weak self] _ in
@@ -70,9 +82,11 @@ final class ChargeLimitModule: ToolbeltModule {
     }
 
     func deactivate() {
+        guard isActive else { return }
+        isActive = false
         notifyTokens.forEach { notify_cancel($0) }
         notifyTokens = []
-        if isOn { apply(ChargeLimitClient.noLimit) }
+        removeOwnLimit()
     }
 
     // MARK: Controls
@@ -91,7 +105,7 @@ final class ChargeLimitModule: ToolbeltModule {
     func commitLimit() {
         isDragging = false
         if !isOn {
-            defaults.set(limit, forKey: Self.limitKey)
+            defaults.set(limit, forKey: Keys.limit)
         } else if activeLimit != limit {
             apply(limit)
         }
@@ -99,22 +113,44 @@ final class ChargeLimitModule: ToolbeltModule {
 
     /// Runs when the battery or calibration state changes, and when the panel opens.
     func refresh() {
+        guard let client else { return }
         battery = BatteryStatus.current()
-        guard let client, !isApplying, let current = client.limit() else { return }
-        activeLimit = current < ChargeLimitClient.noLimit ? current : nil
-        if let activeLimit, !isDragging, limitRange.contains(activeLimit) {
-            limit = activeLimit
-            defaults.set(limit, forKey: Self.limitKey)
-        }
+        guard !isApplying else { return }
+        let current = client.limit()
+        isLimitUnknown = current == nil
+        activeLimit = current.flatMap { $0 < ChargeLimitClient.noLimit ? $0 : nil }
+        guard !isDragging else { return }
+        if let activeLimit, limitRange.contains(activeLimit) { defaults.set(activeLimit, forKey: Keys.limit) }
+        limit = savedLimit
     }
 
     private func apply(_ newLimit: Int) {
         guard let client, !isApplying else { return }
         isApplying = true
+        let wasSetByToolbelt = defaults.bool(forKey: Keys.isSetByToolbelt)
+        let isRemoving = newLimit == ChargeLimitClient.noLimit
+        // Saved first, in case Toolbelt quits while macOS is still asking for the password.
+        if !isRemoving { defaults.set(true, forKey: Keys.isSetByToolbelt) }
         Task {
-            _ = await client.setLimit(newLimit)
+            if await client.setLimit(newLimit) {
+                if isRemoving { defaults.set(false, forKey: Keys.isSetByToolbelt) }
+                // macOS can take a moment to load a new limit.
+                var checks = 0
+                while client.limit() != newLimit, checks < 10 {
+                    checks += 1
+                    try? await Task.sleep(for: .milliseconds(200))
+                }
+            } else {
+                defaults.set(wasSetByToolbelt, forKey: Keys.isSetByToolbelt)
+            }
             isApplying = false
             refresh()
+            // The module was turned off while macOS was asking for the password.
+            if !isActive, !isRemoving { removeOwnLimit() }
         }
+    }
+
+    private func removeOwnLimit() {
+        if defaults.bool(forKey: Keys.isSetByToolbelt) { apply(ChargeLimitClient.noLimit) }
     }
 }

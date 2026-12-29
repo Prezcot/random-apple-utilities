@@ -15,7 +15,7 @@ struct ChargeLimitPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Charge Limit isn't available")
                         .font(.system(size: 14, weight: .semibold))
-                    Text("It needs a MacBook with macOS 26.4 or later.")
+                    Text("It needs an Apple silicon MacBook with macOS 26.4 or later.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -42,6 +42,11 @@ struct ChargeLimitPanel: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let macOSLevelText {
+                        Text(macOSLevelText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 0)
             }
@@ -92,16 +97,25 @@ struct ChargeLimitPanel: View {
 
     private var statusText: String {
         guard let battery = module.battery else { return "" }
+        let level = battery.measuredPercent
         if module.isApplying { return "Waiting for macOS…" }
-        if module.isAlDenteRunning { return "\(battery.percent)% · quit AlDente first, it resets this limit" }
-        guard let limit = module.activeLimit else { return "\(battery.percent)% · off, click to turn on" }
-        if battery.isCalibrating, battery.isPluggedIn {
+        if module.isAlDenteRunning { return "\(level)% · quit AlDente first, it resets this limit" }
+        if module.isLimitUnknown { return "\(level)% · macOS didn't report its limit, reopen this to retry" }
+        guard let limit = module.activeLimit else { return "\(level)% · off, click to turn on" }
+        if !battery.isPluggedIn { return "\(level)% · on battery, limit \(limit)%" }
+        if battery.isCalibrating {
             return battery.isFull
-                ? "\(battery.percent)% · calibrated, drains to \(limit)% within 12 hours. Reconnect the charger to start now"
-                : "\(battery.percent)% · macOS is calibrating the battery to 100%, then it drains to \(limit)%"
+                ? "Full. Starts draining to \(limit)% within about 12 hours, or when you reconnect the charger"
+                : "\(level)% · macOS is calibrating the battery and ignores the limit until it's full"
         }
-        if !battery.isPluggedIn { return "\(battery.percent)% · on battery, limit \(limit)%" }
-        if battery.percent > limit { return "\(battery.percent)% · draining to \(limit)%" }
-        return battery.isCharging ? "\(battery.percent)% · charging to \(limit)%" : "\(battery.percent)% · holding at \(limit)%"
+        if battery.isCharging { return "\(level)% · charging, limit \(limit)%" }
+        return battery.percent > limit ? "\(level)% · draining to \(limit)%" : "\(level)% · holding at \(limit)%"
+    }
+
+    /// Explains the gap when macOS shows a different level, because the limit follows macOS's number.
+    private var macOSLevelText: String? {
+        guard let battery = module.battery, !module.isApplying, abs(battery.percent - battery.measuredPercent) > 1
+        else { return nil }
+        return module.isOn && !battery.isCalibrating ? "macOS shows \(battery.percent)%, the limit uses that" : "macOS shows \(battery.percent)%"
     }
 }
