@@ -37,7 +37,8 @@ final class ChargeLimitModule: ToolbeltModule {
 
     private enum Keys {
         static let limit = "chargeLimit.limit"
-        static let isSetByToolbelt = "chargeLimit.isSetByToolbelt"
+        /// The last limit Toolbelt set, so it doesn't remove one that was set somewhere else.
+        static let ownLimit = "chargeLimit.ownLimit"
     }
 
     init(client: ChargeLimitClient? = ChargeLimitClient(), defaults: UserDefaults = .standard) {
@@ -69,7 +70,7 @@ final class ChargeLimitModule: ToolbeltModule {
     // MARK: Lifecycle
 
     func activate() {
-        guard isSupported, !isActive else { return }
+        guard client != nil, !isActive else { return }
         isActive = true
         for name in BatteryStatus.changeNotifications {
             var token: Int32 = 0
@@ -127,13 +128,13 @@ final class ChargeLimitModule: ToolbeltModule {
     private func apply(_ newLimit: Int) {
         guard let client, !isApplying else { return }
         isApplying = true
-        let wasSetByToolbelt = defaults.bool(forKey: Keys.isSetByToolbelt)
+        let previousOwnLimit = defaults.object(forKey: Keys.ownLimit)
         let isRemoving = newLimit == ChargeLimitClient.noLimit
         // Saved first, in case Toolbelt quits while macOS is still asking for the password.
-        if !isRemoving { defaults.set(true, forKey: Keys.isSetByToolbelt) }
+        if !isRemoving { defaults.set(newLimit, forKey: Keys.ownLimit) }
         Task {
             if await client.setLimit(newLimit) {
-                if isRemoving { defaults.set(false, forKey: Keys.isSetByToolbelt) }
+                if isRemoving { defaults.removeObject(forKey: Keys.ownLimit) }
                 // macOS can take a moment to load a new limit.
                 var checks = 0
                 while client.limit() != newLimit, checks < 10 {
@@ -141,7 +142,7 @@ final class ChargeLimitModule: ToolbeltModule {
                     try? await Task.sleep(for: .milliseconds(200))
                 }
             } else {
-                defaults.set(wasSetByToolbelt, forKey: Keys.isSetByToolbelt)
+                defaults.set(previousOwnLimit, forKey: Keys.ownLimit)
             }
             isApplying = false
             refresh()
@@ -151,6 +152,8 @@ final class ChargeLimitModule: ToolbeltModule {
     }
 
     private func removeOwnLimit() {
-        if defaults.bool(forKey: Keys.isSetByToolbelt) { apply(ChargeLimitClient.noLimit) }
+        guard let ownLimit = defaults.object(forKey: Keys.ownLimit) as? Int else { return }
+        let current = client?.limit()
+        if current == nil || current == ownLimit { apply(ChargeLimitClient.noLimit) }
     }
 }
